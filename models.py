@@ -14,6 +14,12 @@ class Rewrite(BaseModel):
     query: str = Field(min_length=1, max_length=300)
 
 
+class LineRange(BaseModel):
+    # One-based inclusive positions. Zero means there is no supporting line.
+    first: int = Field(ge=0)
+    last: int = Field(ge=0)
+
+
 class Answer(BaseModel):
     quote: str = Field(min_length=1, max_length=700)
 
@@ -77,10 +83,23 @@ class Mistral:
     def generate(self, question, row):
         # Constrained generation makes the citation independently checkable.
         if row.get("doc_id", "").startswith("U-"):
-            task = ("Copy the shortest continuous excerpt of complete lines or full sentences "
-                    "that answers the question. Resume headings and list entries do not need "
-                    "a full stop. Preserve exact line breaks and punctuation. Never add words. "
-                    "Include all conditions and do not copy unrelated personal details.")
+            # A PDF often puts an institution and dates on the same line.
+            # Select positions, then copy the original bytes of the excerpt.
+            lines = row["text"].split("\n")
+            span = self.ask(
+                LineRange,
+                "Select the shortest contiguous range of complete lines that answers "
+                "the entire question. Return first and last inclusive, starting at 1. "
+                "For a single line use the same number twice. For a college question "
+                "prefer the institution in Education over an event or club mention. "
+                "Use the heading only to identify the subject. Include relevant "
+                "conditions. Avoid unrelated contact details. If unsupported return "
+                "first=0 and last=0.",
+                question=question, document_heading=row.get("document_heading", ""),
+                lines={i: line for i, line in enumerate(lines, 1)})
+            if not 1 <= span.first <= span.last <= len(lines):
+                return ""
+            return "\n".join(lines[span.first - 1:span.last])
         else:
             task = ("Answer by copying the shortest continuous excerpt of FULL sentences "
                     "from the passage. Include all relevant conditions. "
