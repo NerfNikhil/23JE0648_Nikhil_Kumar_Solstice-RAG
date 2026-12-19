@@ -25,46 +25,65 @@ With **retrieval-augmented generation (RAG)**, I search the current docs and giv
 
 **When a policy changes**, I’d rebuild the keyword index and embeddings for the articles and uploaded documents, check the new answer, then switch to the new version. The Redis key includes that version, so the assistant skips old answers. Gemini stays the same.
 
-## How a question moves through the app
-
-Before anyone asks a question, an admin can upload a PDF, DOCX, TXT or JSON file. For PDFs, I use pypdf to read each page. If a page has no usable text or only a short text layer over an image, I send it to Gemini for OCR. If that fails, I try Tesseract for English text. I keep the pages in order, split the text into passages and rebuild both search indexes. Anyone using the help center can read the uploaded text.
+## How a document becomes searchable
 
 ```mermaid
 flowchart TD
-    A[User Question] --> B[FastAPI]
-    B --> V[Validate Question and Build Cache Key]
-    V --> C{Redis Cache}
-    C -->|Hit| Z[Return Answer]
-    C -->|Miss or unavailable| D[Hybrid Search]
-    D --> E[BM25]
-    D --> F[Qdrant Vector Search]
-    E --> G[Rank Fusion]
+    A["Validate upload"] --> B{"Readable text?"}
+    B -->|Yes| C["Split text into passages"]
+    B -->|Scanned page| D["Gemini OCR or Tesseract"]
+    D --> C
+    C --> E["BM25 keyword index"]
+    C --> F["Gemini embeddings in Qdrant"]
+    E --> G["Save text in Redis and activate both indexes"]
     F --> G
-    G --> H[Gemini Reranking]
-    H --> I{Gemini Evidence Evaluation}
-    I -->|Sufficient| J[Select Source Sentences or Lines]
-    I -->|Insufficient| K[Query Rewriting]
-    K -->|Retry Once| R{Redis Cache for Rewritten Query}
-    R -->|Miss or unavailable| D
-    R -->|Hit| T{Does the passage answer the original question?}
-    T -->|Yes| J
-    T -->|No| D
-    I -->|Still Insufficient| L[Honest Refusal]
-    J --> Q{Exact Quote Verified?}
-    Q -->|Yes| M[Cache Answer and Source if Available]
-    Q -->|No| L
-    M --> Z
-    L --> Z
 ```
 
-When someone asks a question, FastAPI validates it, normalizes the case and spacing for the cache key, then checks Redis. If the same question has a saved answer for the current version of the docs, I return it with the source. Otherwise, LangGraph handles four steps.
+I read text directly when possible and use OCR only on pages that need it. BM25 finds matching words, while Qdrant finds passages with similar meaning. Once both indexes are ready, I switch to the new document version so old cached answers are skipped.
 
-1. **Retrieve.** BM25 looks for matching words. Qdrant searches by meaning using a Gemini embedding of the question. I combine both lists using Reciprocal Rank Fusion. Gemini then reranks the candidates and picks the three best passages.
-2. **Evaluate.** Gemini checks if the passages answer the full question. For example, an annual refund policy doesn’t tell us whether monthly plans qualify.
-3. **Rewrite if needed.** If the evidence is weak, Gemini rephrases the question and I check Redis again. I reuse a cached passage only if it answers the original question. Otherwise, I search once more. I check the new passages against the original question. If the answer is still missing, I return “I don’t have an answer for that in the Solstice docs.”
-4. **Generate.** For a help article, Gemini selects a range of sentences and Python copies them from one passage. For an upload, Gemini selects the first and last line numbers and Python copies those lines directly. This keeps details like a college name and the dates beside it together. I verify the quote against the passage before returning it with its source. I cache supported answers in Redis for one hour. If the quote fails verification, I decline to answer.
+## How a question moves through the app
 
-If the Gemini pipeline fails during a question, I try local keyword search over the six original articles. I label matching excerpts as related help and skip caching. Without a match, I show a service error.
+**Retrieval** means finding the passages that might answer the question. LangGraph keeps the original question while the search wording can change once.
+
+```mermaid
+flowchart TD
+    A["User asks a question"] --> B["FastAPI validates it and builds a versioned cache key"]
+    B --> C{"Original question in Redis?"}
+    C -->|Hit| Z["Return saved answer and source"]
+    C -->|Miss or unavailable| D["Hybrid search"]
+    D --> E["BM25 keyword search"]
+    D --> F["Gemini query embedding and Qdrant search"]
+    E --> G["Combine rankings with RRF"]
+    F --> G
+    G --> H["Gemini reranks and keeps up to three passages"]
+    H --> I{"Does one passage answer the original question?"}
+    I -->|Yes| J["Gemini selects sentences or lines"]
+    I -->|No| K{"Already retried?"}
+    K -->|No| L["Gemini rewrites the search once"]
+    L --> M{"Rewritten query in Redis?"}
+    M -->|Miss or unavailable| D
+    M -->|Hit| N{"Does the saved passage answer the original question?"}
+    N -->|No| D
+    N -->|Yes| J
+    J --> O{"Python copies and verifies the exact quote"}
+    O -->|Valid| P["Cache answer and source for one hour if available"]
+    P --> Q["Return answer with citation"]
+    O -->|Invalid| R["Decline to answer"]
+    K -->|Yes| R
+    X["Gemini pipeline error during a question"] -.-> Y{"Local BM25 match in the six help articles?"}
+    Y -->|Yes| W["Show related help without caching"]
+    Y -->|No| V["Show service error"]
+```
+
+**Example question.** “When does the library open on weekdays?”
+
+1. **Check Redis.** FastAPI accepts questions of 2 to 300 characters after trimming. For caching, it lowercases the question and collapses extra spaces. The key also includes the document version. “When does the library open on weekdays?” and “What time does the library open on weekdays?” have different keys. They can still lead to the same passage through vector search.
+2. **Retrieve and rerank.** BM25 looks for words like “library” and “weekdays.” Qdrant compares the question embedding with stored passage embeddings. Each search returns up to five candidates. Reciprocal Rank Fusion (RRF) combines their positions, giving each passage a contribution of `1 / (60 + rank)` per list. Gemini reranks the combined candidates against the original question and keeps up to three.
+3. **Check the evidence.** Reranking asks which passage is closest. Evaluation asks whether a single passage actually answers the whole question. A notice about weekday hours supports the weekday question. It says nothing about Sunday.
+4. **Retry once if needed.** If the evidence is weak, Gemini rephrases the search. I check Redis again because the new wording may match a previous question. I only reuse its passage if it answers the original question. Otherwise, I search again. If the second check fails, I decline to answer.
+5. **Copy and verify.** Gemini selects sentence numbers for a help article or line numbers for an upload. Python copies the selected text and checks that the quote belongs to the passage. A failed check leads to a refusal. A successful check gives the user “The library opens at 9 AM on weekdays.” The citation opens the source with that line highlighted.
+
+**If the service fails.** The separate error branch applies when the Gemini question pipeline raises an exception. I try local keyword search over the six original articles and label any match as related help. This fallback cannot search uploaded files. With no match, I report a service error so the user knows to retry.
 
 ## Tech stack and why I chose it
 
