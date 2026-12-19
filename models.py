@@ -103,12 +103,17 @@ class Gemini(Mistral):
 
     def embed(self, texts, query=False):
         from google.genai import types
-        result = self.client.models.embed_content(
-            model=os.getenv('GEMINI_EMBED_MODEL', 'gemini-embedding-001'),
-            contents=texts,
-            config=types.EmbedContentConfig(task_type='RETRIEVAL_QUERY' if query else 'RETRIEVAL_DOCUMENT'),
-        )
-        return [e.values for e in result.embeddings]
+        vectors = []
+        for start in range(0, len(texts), 32):
+            result = self.client.models.embed_content(
+                model=os.getenv('GEMINI_EMBED_MODEL', 'gemini-embedding-001'),
+                contents=texts[start:start+32],
+                config=types.EmbedContentConfig(task_type='RETRIEVAL_QUERY' if query else 'RETRIEVAL_DOCUMENT'),
+            )
+            vectors.extend(e.values for e in result.embeddings)
+        if len(vectors) != len(texts):
+            raise ValueError('Embedding count mismatch')
+        return vectors
 
     def rerank(self, pairs):
         if not pairs:

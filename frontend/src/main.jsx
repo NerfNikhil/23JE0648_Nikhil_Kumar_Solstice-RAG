@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from "react"
 import {createRoot} from "react-dom/client"
 import {Sunrise, BookOpen, ArrowRight, Search, ArrowUpRight, ChevronRight,
-        KeyRound, Users, Download, CreditCard, ShieldCheck, Code2, X, Loader} from "lucide-react"
+        KeyRound, Users, Download, CreditCard, ShieldCheck, Code2, X, Loader, UploadCloud} from "lucide-react"
 import "./style.css"
 
 const topics = [
@@ -57,6 +57,49 @@ function Result({result, open}) {
   </section>
 }
 
+function UploadDialog({docs, enabled, persistent, onChange, close}) {
+  const modal = useRef()
+  const [key,setKey] = useState("")
+  const [file,setFile] = useState(null)
+  const [busy,setBusy] = useState(false)
+  const [message,setMessage] = useState("")
+  useEffect(() => {modal.current.showModal()}, [])
+  async function update(doc) {
+    if (busy || !key || (!doc && !file)) return
+    if (!doc && file.size > 1024*1024) {setMessage("File must be 1 MB or smaller."); return}
+    setBusy(true); setMessage(doc ? "Removing and rebuilding the index…" : "Reading and indexing your document…")
+    try {
+      const url = doc ? "/api/documents/"+encodeURIComponent(doc.doc_id) : "/api/documents?filename="+encodeURIComponent(file.name)
+      const response = await fetch(url, {method:doc ? "DELETE" : "POST", headers:{"X-Upload-Key":key, ...(!doc ? {"Content-Type":"application/octet-stream"} : {})}, ...(!doc ? {body:file} : {})})
+      const data = await response.json()
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Upload failed.")
+      await onChange()
+      setMessage(doc ? "Document removed." : data.duplicate ? "This document is already indexed." : "Document indexed! Close this panel and ask a question about it.")
+      if (!doc) setFile(null)
+    } catch (error) {setMessage(error.message || "Could not update documents.")}
+    finally {setBusy(false)}
+  }
+  return <dialog ref={modal} onClose={close} onCancel={e=>{if(busy)e.preventDefault()}} aria-label="Manage documents">
+    <div className="flex justify-between items-center border-b pb-4">
+      <strong className="flex gap-2 items-center"><UploadCloud size={22}/> Upload documents</strong>
+      <button disabled={busy} aria-label="Close" onClick={()=>modal.current.close()}><X/></button>
+    </div>
+    <p className="text-sm mt-4">Add documents to the public help center. Anyone using this website can browse uploaded text. Do not upload confidential or personal information.</p>
+    <p className="text-sm mt-3">PDF (text only), DOCX, TXT or JSON. Max 1 MB, 8,000 characters per file; 3 files and 16,000 characters total.</p>
+    <p className="text-sm mt-3">{persistent ? "Uploaded text is saved in Redis and re-indexed on restart." : "Uploads are temporary and will be lost when the server restarts."}</p>
+    {!enabled && <p className="text-red-800 mt-4">Admin uploads are disabled. Configure UPLOAD_ADMIN_KEY on the server, or check the Redis connection.</p>}
+    <form className="mt-5 space-y-4" onSubmit={e=>{e.preventDefault();update(null)}}>
+      <label className="block text-sm">Upload admin key<input type="password" autoComplete="off" required value={key} disabled={busy || !enabled} onChange={e=>setKey(e.target.value)} className="block w-full border rounded-lg p-3 mt-2"/></label>
+      <label className="block text-sm">Choose a document<input type="file" accept=".pdf,.docx,.txt,.json" required disabled={busy || !enabled} onChange={e=>setFile(e.target.files?.[0] || null)} className="block w-full border rounded-lg p-3 mt-2"/></label>
+      <button className="submit" disabled={busy || !enabled || !file || !key}>{busy ? "Processing…" : "Upload and index"}</button>
+    </form>
+    {message && <p role="status" className="mt-4 border rounded-lg p-3 text-sm">{message}</p>}
+    <h2 className="mt-6">Your uploaded documents</h2>
+    {docs.filter(d=>d.doc_id.startsWith("U-")).length === 0 && <p className="text-sm text-slate-600">No custom documents yet.</p>}
+    {docs.filter(d=>d.doc_id.startsWith("U-")).map(d=><div key={d.doc_id} className="flex items-center justify-between gap-3 border-b py-3 text-sm"><span className="break-all">{d.title}</span><button type="button" disabled={busy || !enabled || !key} onClick={()=>{if(window.confirm("Remove this uploaded document?"))update(d)}}>Remove</button></div>)}
+  </dialog>
+}
+
 function App() {
   const [docs,setDocs] = useState([])
   const [mode,setMode] = useState("")
@@ -65,10 +108,18 @@ function App() {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState("")
   const [drawer,setDrawer] = useState(null)
+  const [uploadOpen,setUploadOpen] = useState(false)
+  const [health,setHealth] = useState({})
+  async function refreshDocs() {
+    const [articles,info] = await Promise.all(["articles","health"].map(async path => {
+      const r = await fetch("/api/"+path, {cache:"no-store"})
+      if (!r.ok) throw new Error("Could not refresh documents.")
+      return r.json()
+    }))
+    setDocs(articles); setMode(info.mode); setHealth(info)
+  }
   useEffect(() => {
-    Promise.all(["articles","health"].map(path => fetch("/api/"+path).then(r => r.json())))
-      .then(([articles,health]) => {setDocs(articles); setMode(health.mode)})
-      .catch(() => setError("Could not load the help center. Check the server and refresh."))
+    refreshDocs().catch(() => setError("Could not load the help center. Check the server and refresh."))
   }, [])
 
   async function ask(q) {
@@ -81,7 +132,9 @@ function App() {
       const response = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({question:q.trim()})})
       if (!response.ok) throw new Error()
-      setResult(await response.json())
+      const data = await response.json()
+      if (data.source && !docs.some(d=>d.doc_id===data.source.doc_id)) await refreshDocs()
+      setResult(data)
     } catch {
       setError("Search is unavailable. Try again or browse the articles below.")
     } finally {
@@ -97,7 +150,8 @@ function App() {
           <span className="hidden sm:inline">Learning</span>
         </div>
         <span className="hidden md:inline border-l pl-5 text-sm text-slate-600">Help Center</span>
-        <button className="ml-auto" onClick={() => open(null)}><BookOpen size={19}/>Browse docs</button>
+        <button className="ml-auto" disabled={busy} onClick={() => {setUploadOpen(true); refreshDocs().catch(()=>{})}}><UploadCloud size={19}/><span className="hidden sm:inline">Upload docs</span><span className="sm:hidden">Upload</span></button>
+        <button onClick={() => open(null)}><BookOpen size={19}/>Browse docs</button>
       </nav>
     </header>
     <main className="py-6 md:py-8">
@@ -137,6 +191,7 @@ function App() {
         <span>{docs.length} help articles · Please leave out personal details</span>
       </footer>
     </main>
+    {uploadOpen && <UploadDialog docs={docs} enabled={health.uploads_enabled} persistent={health.uploads_persistent} close={()=>setUploadOpen(false)} onChange={async()=>{setResult(null);await refreshDocs()}}/>}
     {drawer && <Drawer docs={docs} selected={drawer.doc} quote={drawer.quote} open={open} close={() => setDrawer(null)}/>}
   </>
 }

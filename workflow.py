@@ -19,9 +19,14 @@ class State(TypedDict, total=False):
 def complete_quote(quote, text):
     """Reject invented words, missing sentence beginnings and partial sentences."""
     start = text.find(quote)
-    return (bool(quote) and start >= 0 and
-            (start == 0 or text[:start].endswith(". ")) and
-            quote.endswith((".", "!", "?")))
+    if not quote or start < 0:
+        return False
+    before = text[:start]
+    after = text[start + len(quote):]
+    boundary = not before or before.endswith((". ", "! ", "? ", "\n"))
+    # Require a full sentence or a complete line from the passage, not invented text.
+    end = quote.endswith((".", "!", "?")) or after.startswith("\n")
+    return boundary and end
 
 
 def build_graph(search, reader, lookup=None):
