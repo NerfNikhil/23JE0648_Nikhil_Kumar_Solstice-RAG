@@ -1,0 +1,47 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        INSTALL_MODELS: "true"
+    environment:
+      MODE: full
+      REDIS_URL: redis://cache:6379/0
+      QDRANT_URL: http://vectors:6333
+      OLLAMA_URL: http://ollama:11434
+      HF_HOME: /home/solstice/.cache/huggingface
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      cache:
+        condition: service_started
+      vectors:
+        condition: service_started
+      pull-model:
+        condition: service_completed_successfully
+    volumes:
+      - model-cache:/home/solstice
+    restart: on-failure:3
+  cache:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+  vectors:
+    image: qdrant/qdrant:v1.20.0
+    volumes:
+      - vectors:/qdrant/storage
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+  pull-model:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      - ollama
+    entrypoint: ["/bin/sh","-c"]
+    command: ["until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull mistral:7b"]
+volumes:
+  model-cache:
+  vectors:
+  ollama:

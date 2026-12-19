@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: solstice-help
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: MODE
+        value: demo
