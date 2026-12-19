@@ -25,15 +25,21 @@ SLOTS = BoundedSemaphore(2)
 
 def version(docs):
     settings = [docs, MODE, os.getenv("LLM_MODEL"), os.getenv("EMBED_MODEL"),
-                os.getenv("RERANK_MODEL"), "pipeline-v1"]
+                os.getenv("RERANK_MODEL"), os.getenv("GEMINI_MODEL"),
+                os.getenv("GEMINI_EMBED_MODEL"), "pipeline-v2"]
     return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def setup():
     if MODE == "demo":
         return Search(DOCS), DemoReader()
+    if MODE == "gemini":
+        from models import Gemini
+        from qdrant_client import QdrantClient
+        reader = Gemini()
+        return Search(DOCS, reader, QdrantClient(":memory:"), "solstice_" + version(DOCS)), reader
     if MODE != "full":
-        raise ValueError("MODE must be demo or full")
+        raise ValueError("MODE must be demo, full or gemini")
     from models import BGE, Mistral
     from qdrant_client import QdrantClient
     url = os.getenv("QDRANT_URL")

@@ -47,7 +47,7 @@ function Result({result, open}) {
     </button>
     <details className="mt-5 border-t pt-4 text-sm text-slate-600">
       <summary className="cursor-pointer">How this answer was found · {ms} ms</summary>
-      <p className="mt-3">{result.mode === 'full' ? "Hybrid search · BGE · Mistral" : "Demo · BM25 and word matching"} · Redis {cache}</p>
+      <p className="mt-3">{result.mode === 'gemini' ? 'Hybrid search · Gemini embeddings · Gemini reranking and generation' : result.mode === 'full' ? "Hybrid search · BGE · Mistral" : "Demo · BM25 and word matching"} · Redis {cache}</p>
       {cache === 'hit' && <p>Reused an answer for this document version. No search ran.</p>}
       {trace.map((step,i) => <p key={i} className="mt-2">
         <b>{i ? 'Retry' : 'Search'}</b> “{step.query}” {step.rewrite_cache && <span>· Redis {step.rewrite_cache}</span>} · {step.passages.join(' / ') || 'No matches'}
@@ -133,7 +133,7 @@ function App() {
         })}
       </div>
       <footer className="flex flex-wrap justify-between gap-3 mt-9 border-t pt-5 text-sm text-slate-600">
-        <span>{mode === "full" ? "Hybrid search · Mistral 7B" : "Demo mode · Keyword search"}</span>
+        <span>{mode === "gemini" ? "Hybrid search · Gemini" : mode === "full" ? "Hybrid search · Mistral 7B" : "Demo mode · Keyword search"}</span>
         <span>{docs.length} help articles · Please leave out personal details</span>
       </footer>
     </main>

@@ -8,3 +8,5 @@ qdrant-client>=1.14,<2
 redis>=5,<8
 pydantic>=2.10,<3
 httpx[socks]>=0.28,<1
+
+google-genai>=1,<4
