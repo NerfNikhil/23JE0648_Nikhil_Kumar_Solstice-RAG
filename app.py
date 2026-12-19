@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from scan_ocr import OCRFailure
 from demo import DemoReader
 from retrieval import Search
 from uploads import MAX_BYTES, STORE_KEY, extract_document, validate_collection
@@ -204,7 +205,10 @@ def replace_uploads(new_uploads):
 
 def add_document(filename, data):
     try:
-        doc = extract_document(filename, data)
+        pages = []
+        doc = extract_document(filename, data, ocr_pages=pages)
+    except OCRFailure as error:
+        raise HTTPException(503, str(error)) from None
     except (UnicodeError, json.JSONDecodeError):
         raise HTTPException(400, "Invalid UTF-8 text or JSON.") from None
     except ValueError as error:
@@ -213,10 +217,10 @@ def add_document(filename, data):
         raise HTTPException(409, "Search or another upload is in progress. Retry shortly.")
     try:
         if any(d["doc_id"] == doc["doc_id"] for d in app.state.uploads):
-            return {"document": doc["doc_id"], "articles": len(app.state.docs), "duplicate": True,
+            return {"ocr_pages": pages, "document": doc["doc_id"], "articles": len(app.state.docs), "duplicate": True,
                     "persistent": app.state.cache is not None}
         result = replace_uploads([*app.state.uploads, doc])
-        return {**result, "document": doc["doc_id"], "duplicate": False}
+        return {**result, "ocr_pages": pages, "document": doc["doc_id"], "duplicate": False}
     finally:
         INDEX_LOCK.release()
 

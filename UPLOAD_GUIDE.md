@@ -12,11 +12,17 @@ This update keeps the six original help articles and adds an admin-only Upload d
 
 ## Behavior
 
-- PDF (text only, up to 25 pages), DOCX, TXT and JSON. No OCR. 1 MB maximum file size; 8,000 extracted characters per document; 3 uploaded files and 16,000 total extracted characters. Use complete sentences in source documents for the extractive quotation guardrail.
+- PDF (up to 25 pages including 5 scans), DOCX, TXT and JSON. 1 MB maximum file size; 8,000 extracted characters per document; 3 uploaded files and 16,000 total extracted characters. Use complete sentences in source documents for the extractive quotation guardrail.
 - Uploads rebuild BM25 and Qdrant with the new corpus. Gemini mode uses actual Gemini embeddings. The old index remains active if index construction or Redis persistence fails. Index rebuilds and Q&A are serialized in this single-process demo.
 - A new corpus version changes the response cache keys; old cached answers expire normally after one hour. Removing a custom document rebuilds the index again.
 - Redis stores extracted upload text without a TTL and restores it on restart, as long as the Redis data remains available. Without Redis, uploads are temporary. If Redis cannot be read at startup, uploads are disabled until restart to prevent overwriting existing documents.
 - Gemini quotas and the free Render memory limit still apply. Uploads may fail due to quota; retry later or upload a shorter document. This is a single-admin demo, not multi-tenant storage or a production authentication system. No new paid service is required.
+
+## Scanned PDFs
+
+Docker installs Poppler and English Tesseract. Outside Docker, install pdftoppm and tesseract on PATH. Pages with no usable text or fewer than 40 letters and digits plus an embedded object are rendered one at a time. A page with a longer text layer and an embedded image can skip OCR. Gemini mode sends rendered pages to the configured Gemini model. Optional GEMINI_OCR_MODEL overrides the OCR model only. English Tesseract is used if Gemini OCR fails, or in other modes. Indexing and answering still require Gemini in Gemini mode.
+
+Review OCR output in Browse docs. Handwriting, digits, tables and low-resolution scans can be misread. Blank or unreadable pages can cause a rejection. OCR happens only on upload. Remove and re-upload older documents if they need reprocessing. Never add sensitive scans to this public site.
 
 ## Quick test
 

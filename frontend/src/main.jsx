@@ -75,6 +75,10 @@ function UploadDialog({docs, enabled, persistent, onChange, close}) {
       if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Upload failed.")
       await onChange()
       setMessage(doc ? "Document removed." : data.duplicate ? "This document is already indexed." : "Document indexed! Close this panel and ask a question about it.")
+      if (data.ocr_pages?.length) {
+        const pages = data.ocr_pages.map(p => p.page + " (" + p.engine + ")").join(", ")
+        setMessage(previous => previous + " OCR pages: " + pages + ". Verify the text in Browse docs.")
+      }
       if (!doc) setFile(null)
     } catch (error) {setMessage(error.message || "Could not update documents.")}
     finally {setBusy(false)}
@@ -85,7 +89,7 @@ function UploadDialog({docs, enabled, persistent, onChange, close}) {
       <button disabled={busy} aria-label="Close" onClick={()=>modal.current.close()}><X/></button>
     </div>
     <p className="text-sm mt-4">Add documents to the public help center. Anyone using this website can browse uploaded text. Do not upload confidential or personal information.</p>
-    <p className="text-sm mt-3">PDF (text only), DOCX, TXT or JSON. Max 1 MB, 8,000 characters per file; 3 files and 16,000 characters total.</p>
+    <p className="text-sm mt-3">PDF, DOCX, TXT or JSON. Up to 25 PDF pages, including 5 scans. Scanned pages may be sent to Gemini for OCR. Check the extracted text for mistakes. Max 1 MB, 8,000 characters per file; 3 files and 16,000 characters total.</p>
     <p className="text-sm mt-3">{persistent ? "Uploaded text is saved in Redis and re-indexed on restart." : "Uploads are temporary and will be lost when the server restarts."}</p>
     {!enabled && <p className="text-red-800 mt-4">Admin uploads are disabled. Configure UPLOAD_ADMIN_KEY on the server, or check the Redis connection.</p>}
     <form className="mt-5 space-y-4" onSubmit={e=>{e.preventDefault();update(null)}}>
