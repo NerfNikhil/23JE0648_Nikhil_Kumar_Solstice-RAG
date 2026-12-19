@@ -12,11 +12,22 @@ def chunks(docs):
         chunk_size=340, chunk_overlap=80, separators=["\n\n", ". ", " ", ""],
         keep_separator="end",
     )
+    # Uploaded PDFs and resumes often contain short lines instead of sentences.
+    uploaded_splitter = RecursiveCharacterTextSplitter(
+        chunk_size=700, chunk_overlap=180, separators=["\n\n", "\n", ". ", " ", ""],
+        keep_separator="end",
+    )
     rows = []
     for doc in docs:
-        for i, text in enumerate(splitter.split_text(doc["content"])):
-            rows.append(dict(id=f"{doc['doc_id']}-{i}", doc_id=doc["doc_id"],
-                             title=doc["title"], text=text))
+        uploaded = doc["doc_id"].startswith("U-")
+        chosen = uploaded_splitter if uploaded else splitter
+        for i, text in enumerate(chosen.split_text(doc["content"])):
+            row = dict(id=f"{doc['doc_id']}-{i}", doc_id=doc["doc_id"],
+                       title=doc["title"], text=text)
+            if uploaded:
+                # Metadata helps associate later chunks with the document's subject.
+                row["document_heading"] = doc["content"].splitlines()[0][:160]
+            rows.append(row)
     return rows
 
 
@@ -37,7 +48,7 @@ def fuse(*lists):
 class Search:
     def __init__(self, docs, models=None, db=None, collection="solstice"):
         self.rows = chunks(docs)
-        self.texts = [r["title"] + "\n" + r["text"] for r in self.rows]
+        self.texts = ["\n".join(filter(None, [r["title"], r.get("document_heading"), r["text"]])) for r in self.rows]
         self.bm25 = BM25Okapi([tokens(t) for t in self.texts])
         self.models, self.db, self.collection = models, db, collection
         if models:

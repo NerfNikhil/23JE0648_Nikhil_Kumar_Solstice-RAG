@@ -16,7 +16,7 @@ class State(TypedDict, total=False):
     trace: list[dict]
 
 
-def complete_quote(quote, text):
+def complete_quote(quote, text, allow_lines=False):
     """Reject invented words, missing sentence beginnings and partial sentences."""
     start = text.find(quote)
     if not quote or start < 0:
@@ -26,6 +26,10 @@ def complete_quote(quote, text):
     boundary = not before or before.endswith((". ", "! ", "? ", "\n"))
     # Require a full sentence or a complete line from the passage, not invented text.
     end = quote.endswith((".", "!", "?")) or after.startswith("\n")
+    if allow_lines:
+        # A PDF's last line in a chunk may have no period or trailing newline.
+        boundary = boundary or before.rstrip(" \t").endswith("\n")
+        end = end or not after or after.lstrip(" \t").startswith("\n")
     return boundary and end
 
 
@@ -72,7 +76,8 @@ def build_graph(search, reader, lookup=None):
     def generate(state):
         source = state["source"]
         quote = reader.generate(state["question"], source).strip()
-        if not complete_quote(quote, source["text"]):
+        if not complete_quote(quote, source["text"],
+                              allow_lines=source.get("doc_id", "").startswith("U-")):
             return {"source": None}  # A failed citation check becomes a refusal.
         return {"answer": quote}
 

@@ -55,10 +55,15 @@ class Mistral:
         return schema.model_validate_json(reply.content)
 
     def evaluate(self, question, rows):
-        evidence = {i: r["text"] for i, r in enumerate(rows, 1)}
+        evidence = {i: {"title": r.get("title", ""),
+                        "document_heading": r.get("document_heading", ""),
+                        "text": r["text"]} for i, r in enumerate(rows, 1)}
         verdict = self.ask(Verdict,
             "Choose one passage that explicitly answers the entire question. Check the "
             "exact plan, product, action and conditions. A related topic alone is insufficient. "
+            "Uploaded documents can be resumes, tables or lists. A heading or complete line "
+            "can supply evidence even without a full stop. Use title and document heading "
+            "only to identify the subject; the answer itself must appear in the passage text. "
             "If no passage answers it, set supported=false and passage=0.",
             question=question, passages=evidence)
         if verdict.supported and 1 <= verdict.passage <= len(rows):
@@ -71,10 +76,16 @@ class Mistral:
 
     def generate(self, question, row):
         # Constrained generation makes the citation independently checkable.
-        return self.ask(Answer, "Answer by copying the shortest continuous excerpt of FULL "
-                        "sentences from the passage. Include all relevant conditions. "
-                        "Copy punctuation exactly. Never add words.",
-                        question=question, passage=row["text"]).quote
+        if row.get("doc_id", "").startswith("U-"):
+            task = ("Copy the shortest continuous excerpt of complete lines or full sentences "
+                    "that answers the question. Resume headings and list entries do not need "
+                    "a full stop. Preserve exact line breaks and punctuation. Never add words. "
+                    "Include all conditions and do not copy unrelated personal details.")
+        else:
+            task = ("Answer by copying the shortest continuous excerpt of FULL sentences "
+                    "from the passage. Include all relevant conditions. "
+                    "Copy punctuation exactly. Never add words.")
+        return self.ask(Answer, task, question=question, passage=row["text"]).quote
 
 
 class Ranking(BaseModel):

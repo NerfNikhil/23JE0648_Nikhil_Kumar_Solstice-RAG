@@ -30,7 +30,7 @@ INDEX_LOCK = RLock()
 def version(docs):
     settings = [docs, MODE, os.getenv("LLM_MODEL"), os.getenv("EMBED_MODEL"),
                 os.getenv("RERANK_MODEL"), os.getenv("GEMINI_MODEL"),
-                os.getenv("GEMINI_EMBED_MODEL"), "pipeline-v3"]
+                os.getenv("GEMINI_EMBED_MODEL"), "pipeline-v4"]
     return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:16]
 
 
