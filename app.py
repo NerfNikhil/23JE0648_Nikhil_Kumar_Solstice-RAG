@@ -31,7 +31,7 @@ INDEX_LOCK = RLock()
 def version(docs):
     settings = [docs, MODE, os.getenv("LLM_MODEL"), os.getenv("EMBED_MODEL"),
                 os.getenv("RERANK_MODEL"), os.getenv("GEMINI_MODEL"),
-                os.getenv("GEMINI_EMBED_MODEL"), "pipeline-v4"]
+                os.getenv("GEMINI_EMBED_MODEL"), "pipeline-v5"]
     return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -88,6 +88,7 @@ async def lifespan(app):
                 app.state.uploads_ready = False
         app.state.docs = DOCS + app.state.uploads
         search, reader = setup(app.state.docs)
+        app.state.local_graph = build_graph(Search(DOCS), DemoReader())
         app.state.search = search
         app.state.reader = reader
         app.state.graph = graph_for(search, reader, cache, app.state.docs)
@@ -257,7 +258,19 @@ def ask(body: Question):
     start = time.perf_counter()
     try:
         with INDEX_LOCK:
-            result = answer(body.question, app.state.graph, app.state.cache, version(app.state.docs))
+            try:
+                result = answer(body.question, app.state.graph, app.state.cache, version(app.state.docs))
+            except Exception as exc:
+                if MODE != "gemini":
+                    raise
+                logging.warning("Gemini pipeline failed (%s), checking local help articles",
+                                type(exc).__name__)
+                # Never cache outage results or silently use the demo for personal documents.
+                result = answer(body.question, app.state.local_graph, None)
+                if not result["source"]:
+                    raise
+                return {**result, "mode": "fallback",
+                        "ms": round((time.perf_counter() - start) * 1000)}
         return {**result, "mode": MODE, "ms": round((time.perf_counter() - start) * 1000)}
     except Exception as error:
         logging.error("Request failed: %s", type(error).__name__)

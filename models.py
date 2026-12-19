@@ -1,4 +1,5 @@
 """BGE runs in the API process. Ollama serves Mistral separately."""
+import re
 import json
 import os
 from pydantic import BaseModel, Field
@@ -112,6 +113,24 @@ class Ranking(BaseModel):
 
 
 class Gemini(Mistral):
+    def generate(self, question, row):
+        if row["doc_id"].startswith("U-"):
+            return super().generate(question, row)
+        # Preserve labels like "Rate limits:" and "Note:" by copying source spans.
+        text = row["text"]
+        starts = [0] + [m.end() for m in re.finditer(r"(?<=[.!?]) +(?=\S)", text)]
+        ends = starts[1:] + [len(text)]
+        sentences = {n: text[a:b].rstrip() for n, (a,b) in enumerate(zip(starts, ends), 1)}
+        span = self.ask(LineRange,
+            "Select the smallest consecutive range of sentences answering the whole "
+            "question, including essential conditions and steps. Use one-based first "
+            "and last inclusive. If unsupported set both to zero.",
+            question=question, sentences=sentences)
+        if not 1 <= span.first <= span.last <= len(starts):
+            return ""
+        return text[starts[span.first - 1]:ends[span.last - 1]].rstrip()
+
+
     def __init__(self):
         from google import genai
         self.client = genai.Client(api_key=os.environ['GEMINI_API_KEY'])

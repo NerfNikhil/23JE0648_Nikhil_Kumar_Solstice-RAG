@@ -40,14 +40,14 @@ function Drawer({docs, selected, quote, open, close}) {
 function Result({result, open}) {
   const {source, answer, trace, cache, ms} = result
   return <section className={'response ' + (!source ? 'declined' : '')}>
-    <div className="eyebrow">{source ? "From the docs" : "Not enough evidence"}</div>
+    <div className="eyebrow">{result.mode === "fallback" ? "Search interrupted · Related help article" : source ? "From the docs" : "Not enough evidence"}</div>
     <p className="my-4 text-lg leading-8">{answer}</p>
     <button onClick={() => open(source)}><BookOpen size={18}/>
       {source ? source.doc_id + " · " + source.title : "Browse help articles"} <ArrowUpRight size={16}/>
     </button>
     <details className="mt-5 border-t pt-4 text-sm text-slate-600">
       <summary className="cursor-pointer">How this answer was found · {ms} ms</summary>
-      <p className="mt-3">{result.mode === 'gemini' ? 'Hybrid search · Gemini embeddings · Gemini reranking and generation' : result.mode === 'full' ? "Hybrid search · BGE · Mistral" : "Demo · BM25 and word matching"} · Redis {cache}</p>
+      <p className="mt-3">{result.mode === 'fallback' ? 'Local keyword search · Original help articles only' : result.mode === 'gemini' ? 'Hybrid search · Gemini embeddings · Gemini reranking and generation' : result.mode === 'full' ? "Hybrid search · BGE · Mistral" : "Demo · BM25 and word matching"} · Redis {cache}</p>
       {cache === 'hit' && <p>Reused an answer for this document version. No search ran.</p>}
       {trace.map((step,i) => <p key={i} className="mt-2">
         <b>{i ? 'Retry' : 'Search'}</b> “{step.query}” {step.rewrite_cache && <span>· Redis {step.rewrite_cache}</span>} · {step.passages.join(' / ') || 'No matches'}

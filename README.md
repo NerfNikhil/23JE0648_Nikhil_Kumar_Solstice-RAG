@@ -2,7 +2,17 @@
 
 An admin asks a question, sees an exact excerpt, and can open the article with that passage highlighted. If the evidence is weak, the app retries once and can decline. Open **How this answer was found** to see the actual search queries, candidate IDs, cache status and server time.
 
-## Choose a run mode
+[Live app](https://two3je0648-nikhil-kumar-solstice-rag-1.onrender.com) · [Design and workflow](SOLUTION_DESIGN.md) · [Upload guide](UPLOAD_GUIDE.md)
+
+## Deployed mode
+
+Render runs the React build and FastAPI in one Docker service. In Gemini mode, BM25 and in-memory Qdrant retrieve passages. Gemini embeds, reranks, evaluates and selects source sentences or lines. Python copies the text and verifies it. The workflow can retry once.
+
+Set MODE=gemini and GEMINI_API_KEY in the service environment. Set REDIS_URL for upload persistence and one-hour answer caching, and UPLOAD_ADMIN_KEY to enable admin uploads. Keep secrets out of Git. Rebuild after changing the Dockerfile or frontend. The included render.yaml defaults to demo for new services. Check /api/health for the active mode. Uploads are publicly readable.
+
+Run `python verify_live.py` after installing requirements to check the five sample questions against Render. It reports fallback use separately and exits nonzero for failed cases or non-Gemini responses. A cache hit may skip live inference.
+
+## Other local run modes
 
 | | Demo | Full |
 |---|---|---|
@@ -62,7 +72,7 @@ This uses in-memory Qdrant unless QDRANT_URL is set. Set REDIS_URL for caching. 
 
 ## Submit and host
 
-Push the contents of this folder to your Git repository, including the Dockerfile, frontend source and lockfile. Use the Render Blueprint in render.yaml for a single demo web service. Alternatively create a Docker web service, set MODE to demo, and use /api/health as the health path. The Dockerfile builds the UI automatically. Verify the public URL before sharing it. No live deployment is included.
+Push the contents of this folder to your Git repository, including the Dockerfile, frontend source and lockfile. Use the Render Blueprint in render.yaml for a single demo web service. Alternatively create a Docker web service, set MODE to demo, and use /api/health as the health path. The Dockerfile builds the UI automatically. Verify the public URL before sharing it. The linked deployment uses Gemini mode.
 
 The blueprint runs the lightweight demo. Full mode requires a larger backend with INSTALL_MODELS=true as a Docker build argument, MODE=full at runtime, a reachable Ollama service and optionally managed Redis and Qdrant. Never expose an unauthenticated model or database port. Confirm that your panel accepts Render if a hyperscaler is mandatory.
 
@@ -83,7 +93,7 @@ For frontend changes use Node 22, then run `cd frontend`, `npm ci` and `npm run 
 ## Limits to explain
 
 - Public articles only. The entire corpus is visible from /api/articles. Before private use, add authentication, filter documents by user access before retrieval and scope cache keys to those permissions.
-- Send plain English questions without secrets. The app does not persist chat history. Redis stores only the excerpt and source for one hour. Request content is sent to the configured model service in full mode.
+- Send plain English questions without secrets. The app does not persist chat history. Redis caches answers for one hour and stores uploaded text until removal. Request content is sent to the configured model service in full mode.
 - A copied passage can still be the wrong passage. The demo can miss paraphrases or misread qualifiers. Full mode expects one passage to cover a question. Exact quotes are conservative and can cause false refusals.
-- A 503 means a component failed, not that the docs lack an answer. Check app and Ollama logs. A 429 means both processing slots are busy. Redis failure bypasses caching. Use external rate limits before public full-mode deployment.
+- A 503 means a component failed, not that the docs lack an answer. Check service logs. If the Gemini pipeline errors during a question, a labeled local fallback may show a related excerpt from the six built-in articles. It does not answer from uploads or cache outage results. A 429 means both processing slots are busy. Redis failure bypasses caching. Use external rate limits before public full-mode deployment.
 - The six-document corpus is small. Rebuilds run at startup. Production would need background indexing, deletion of old collections, monitoring and a test set of real support questions.
